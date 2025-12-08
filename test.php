@@ -137,6 +137,7 @@ closeDBConnection($conn);
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <button class="dark-mode-toggle" onclick="toggleDarkMode()">🌙 Tryb ciemny</button>
     <div class="container">
         <div class="header">
             <h1>Panel Ucznia</h1>
@@ -271,6 +272,20 @@ closeDBConnection($conn);
         if (testForm) {
             setInterval(updateTimer, 1000);
             updateTimer(); // Pierwsze wywołanie
+        }
+        
+        // Tryb ciemny
+        function toggleDarkMode() {
+            document.body.classList.toggle('dark-mode');
+            const isDark = document.body.classList.contains('dark-mode');
+            localStorage.setItem('darkMode', isDark);
+            event.target.textContent = isDark ? '☀️ Tryb jasny' : '🌙 Tryb ciemny';
+        }
+        
+        if (localStorage.getItem('darkMode') === 'true') {
+            document.body.classList.add('dark-mode');
+            const toggleBtn = document.querySelector('.dark-mode-toggle');
+            if (toggleBtn) toggleBtn.textContent = '☀️ Tryb jasny';
         }
     </script>
 </body>
