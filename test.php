@@ -65,8 +65,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_answers'])) {
         $insertStmt->close();
         
         if ($success) {
-            $message = 'Odpowiedzi zostały zapisane pomyślnie!';
+            // Oblicz wynik (automatyczne sprawdzanie)
+            $scoreResult = $conn->query("
+                SELECT 
+                    COUNT(*) as total,
+                    SUM(CASE WHEN sa.selected_answer = q.correct_answer THEN 1 ELSE 0 END) as correct
+                FROM student_answers sa
+                JOIN questions q ON sa.question_id = q.id
+                WHERE sa.user_id = $user_id
+            ");
+            $scoreRow = $scoreResult->fetch_assoc();
+            $totalQuestions = $scoreRow['total'];
+            $correctAnswers = $scoreRow['correct'];
+            $percentage = $totalQuestions > 0 ? round(($correctAnswers / $totalQuestions) * 100) : 0;
+            
+            // Określ ocenę
+            $grade = '';
+            if ($percentage >= 90) $grade = '5 (Bardzo dobry)';
+            elseif ($percentage >= 75) $grade = '4+ (Dobry plus)';
+            elseif ($percentage >= 70) $grade = '4 (Dobry)';
+            elseif ($percentage >= 60) $grade = '3+ (Dostateczny plus)';
+            elseif ($percentage >= 50) $grade = '3 (Dostateczny)';
+            else $grade = '2 (Niedostateczny)';
+            
+            $message = "Odpowiedzi zostały zapisane! Wynik: $correctAnswers/$totalQuestions ($percentage%) - Ocena: $grade";
             $messageType = 'success';
+            $testCompleted = true; // Oznacz test jako ukończony
         } else {
             $message = 'Wystąpił błąd podczas zapisywania odpowiedzi.';
             $messageType = 'error';
@@ -77,18 +101,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_answers'])) {
     }
 }
 
-// Pobierz pytania
-$questionsResult = $conn->query("SELECT * FROM questions ORDER BY id");
+// Sprawdź czy uczeń już ukończył test (BLOKADA PO JEDNYM PODEJŚCIU)
+$checkCompleted = $conn->prepare("SELECT COUNT(*) as count FROM student_answers WHERE user_id = ?");
+$checkCompleted->bind_param("i", $_SESSION['user_id']);
+$checkCompleted->execute();
+$completedResult = $checkCompleted->get_result();
+$completedRow = $completedResult->fetch_assoc();
+$testCompleted = $completedRow['count'] > 0;
+$checkCompleted->close();
+
+// Pobierz pytania W LOSOWEJ KOLEJNOŚCI
+$questionsResult = $conn->query("SELECT * FROM questions ORDER BY RAND()");
 $questions = [];
 while ($row = $questionsResult->fetch_assoc()) {
     $questions[] = $row;
 }
 
-// Sprawdź czy użytkownik już odpowiedział
-$answeredResult = $conn->query("SELECT question_id, selected_answer FROM student_answers WHERE user_id = " . $_SESSION['user_id']);
+// Sprawdź czy użytkownik już odpowiedział (tylko do wyświetlenia, jeśli test nie został ukończony)
 $answered = [];
-while ($row = $answeredResult->fetch_assoc()) {
-    $answered[$row['question_id']] = $row['selected_answer'];
+if (!$testCompleted) {
+    $answeredResult = $conn->query("SELECT question_id, selected_answer FROM student_answers WHERE user_id = " . $_SESSION['user_id']);
+    while ($row = $answeredResult->fetch_assoc()) {
+        $answered[$row['question_id']] = $row['selected_answer'];
+    }
 }
 
 closeDBConnection($conn);
@@ -117,9 +152,25 @@ closeDBConnection($conn);
         
         <div class="test-container">
             <h2>Sprawdzian</h2>
-            <p>Proszę odpowiedzieć na wszystkie pytania i kliknąć "Wyślij".</p>
             
-            <form method="POST" action="">
+            <?php if ($testCompleted): ?>
+                <div class="message success">
+                    <h3>✓ Test został już ukończony!</h3>
+                    <p>Nie możesz ponownie rozwiązywać tego sprawdzianu.</p>
+                    <p>Twój wynik został zapisany i jest widoczny dla nauczyciela.</p>
+                </div>
+            <?php else: ?>
+                <div class="test-info">
+                    <p>Proszę odpowiedzieć na wszystkie pytania i kliknąć "Wyślij".</p>
+                    <div class="timer-container">
+                        <div class="timer" id="timer">
+                            <span class="timer-label">Pozostały czas:</span>
+                            <span class="timer-value" id="timerValue">10:00</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <form method="POST" action="" id="testForm">
                 <?php foreach ($questions as $index => $question): ?>
                     <div class="question-box">
                         <h3>Pytanie <?php echo $index + 1; ?>:</h3>
@@ -153,12 +204,75 @@ closeDBConnection($conn);
                     </div>
                 <?php endforeach; ?>
                 
-                <div class="form-actions">
-                    <button type="submit" name="submit_answers" class="btn btn-primary">Wyślij odpowiedzi</button>
-                </div>
-            </form>
+                    <div class="form-actions">
+                        <button type="submit" name="submit_answers" class="btn btn-primary" id="submitBtn">Wyślij odpowiedzi</button>
+                    </div>
+                </form>
+            <?php endif; ?>
         </div>
     </div>
+    
+    <script>
+        // Licznik czasu (10 minut = 600 sekund)
+        let timeLeft = 600; // 10 minut w sekundach
+        const timerElement = document.getElementById('timerValue');
+        const testForm = document.getElementById('testForm');
+        const submitBtn = document.getElementById('submitBtn');
+        
+        function updateTimer() {
+            if (timeLeft <= 0) {
+                // Automatyczne wysłanie formularza po upływie czasu
+                if (testForm && !document.querySelector('.message.success')) {
+                    alert('Czas minął! Formularz zostanie automatycznie wysłany.');
+                    testForm.submit();
+                }
+                return;
+            }
+            
+            const minutes = Math.floor(timeLeft / 60);
+            const seconds = timeLeft % 60;
+            timerElement.textContent = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+            
+            // Zmień kolor gdy zostaje mało czasu
+            if (timeLeft <= 60) {
+                timerElement.style.color = '#dc3545';
+                timerElement.style.fontWeight = 'bold';
+            }
+            
+            timeLeft--;
+        }
+        
+        // Wykrywanie nieaktywności (zmiana zakładki)
+        let isPageVisible = true;
+        
+        document.addEventListener('visibilitychange', function() {
+            if (document.hidden) {
+                isPageVisible = false;
+                console.log('Uczeń przełączył kartę');
+                // Możesz dodać ostrzeżenie
+                if (confirm('Wykryto zmianę zakładki! Czy chcesz kontynuować test?')) {
+                    isPageVisible = true;
+                }
+            } else {
+                isPageVisible = true;
+            }
+        });
+        
+        // Zapobiegaj przypadkowemu zamknięciu strony
+        window.addEventListener('beforeunload', function(e) {
+            if (testForm && !document.querySelector('.message.success')) {
+                e.preventDefault();
+                e.returnValue = 'Czy na pewno chcesz opuścić stronę? Twoje odpowiedzi mogą zostać utracone.';
+                return e.returnValue;
+            }
+        });
+        
+        // Uruchom timer jeśli formularz istnieje
+        if (testForm) {
+            setInterval(updateTimer, 1000);
+            updateTimer(); // Pierwsze wywołanie
+        }
+    </script>
 </body>
 </html>
 

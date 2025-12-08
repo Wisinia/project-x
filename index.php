@@ -43,10 +43,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 exit;
             } else {
-                $error = 'Nieprawidłowa nazwa użytkownika lub hasło';
+                $error = 'Nieprawidłowa nazwa użytkownika lub hasło. Uruchom fix_passwords.php aby naprawić hasła.';
             }
         } else {
-            $error = 'Nieprawidłowa nazwa użytkownika lub hasło';
+            $error = 'Użytkownik nie istnieje. Upewnij się, że zaimportowałeś database.sql.';
         }
         
         $stmt->close();
