@@ -32,17 +32,24 @@ while ($row = $questionsResult->fetch_assoc()) {
 // Pobierz odpowiedzi i oblicz wyniki
 $results = [];
 foreach ($students as $student) {
-    $scoreResult = $conn->query("
+    $scoreStmt = $conn->prepare("
         SELECT 
             COUNT(*) as total,
             SUM(CASE WHEN sa.selected_answer = q.correct_answer THEN 1 ELSE 0 END) as correct
         FROM student_answers sa
         JOIN questions q ON sa.question_id = q.id
-        WHERE sa.user_id = {$student['id']}
+        WHERE sa.user_id = ?
     ");
-    if ($scoreRow = $scoreResult->fetch_assoc()) {
-        $total = $scoreRow['total'];
-        $correct = $scoreRow['correct'];
+    $scoreStmt->bind_param("i", $student['id']);
+    $scoreStmt->execute();
+    $scoreResult = $scoreStmt->get_result();
+    $scoreRow = $scoreResult->fetch_assoc();
+    $scoreStmt->close();
+    
+    // Sprawdź czy wynik został zwrócony (zabezpieczenie przed false)
+    if ($scoreRow !== false && $scoreRow !== null) {
+        $total = $scoreRow['total'] ?? 0;
+        $correct = $scoreRow['correct'] ?? 0;
         $percentage = $total > 0 ? round(($correct / $total) * 100) : 0;
         
         // Określ ocenę
@@ -60,6 +67,15 @@ foreach ($students as $student) {
             'correct' => $correct,
             'percentage' => $percentage,
             'grade' => $grade
+        ];
+    } else {
+        // Jeśli nie ma wyników, dodaj pusty wpis
+        $results[] = [
+            'username' => $student['username'],
+            'total' => 0,
+            'correct' => 0,
+            'percentage' => 0,
+            'grade' => '-'
         ];
     }
 }

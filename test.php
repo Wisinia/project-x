@@ -66,17 +66,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_answers'])) {
         
         if ($success) {
             // Oblicz wynik (automatyczne sprawdzanie)
-            $scoreResult = $conn->query("
+            $scoreStmt = $conn->prepare("
                 SELECT 
                     COUNT(*) as total,
                     SUM(CASE WHEN sa.selected_answer = q.correct_answer THEN 1 ELSE 0 END) as correct
                 FROM student_answers sa
                 JOIN questions q ON sa.question_id = q.id
-                WHERE sa.user_id = $user_id
+                WHERE sa.user_id = ?
             ");
+            $scoreStmt->bind_param("i", $user_id);
+            $scoreStmt->execute();
+            $scoreResult = $scoreStmt->get_result();
             $scoreRow = $scoreResult->fetch_assoc();
-            $totalQuestions = $scoreRow['total'];
-            $correctAnswers = $scoreRow['correct'];
+            $scoreStmt->close();
+            
+            // Sprawdź czy wynik został zwrócony (zabezpieczenie przed false)
+            if ($scoreRow !== false && $scoreRow !== null) {
+                $totalQuestions = $scoreRow['total'] ?? 0;
+                $correctAnswers = $scoreRow['correct'] ?? 0;
+            } else {
+                $totalQuestions = 0;
+                $correctAnswers = 0;
+            }
             $percentage = $totalQuestions > 0 ? round(($correctAnswers / $totalQuestions) * 100) : 0;
             
             // Określ ocenę
@@ -120,10 +131,14 @@ while ($row = $questionsResult->fetch_assoc()) {
 // Sprawdź czy użytkownik już odpowiedział (tylko do wyświetlenia, jeśli test nie został ukończony)
 $answered = [];
 if (!$testCompleted) {
-    $answeredResult = $conn->query("SELECT question_id, selected_answer FROM student_answers WHERE user_id = " . $_SESSION['user_id']);
+    $answeredStmt = $conn->prepare("SELECT question_id, selected_answer FROM student_answers WHERE user_id = ?");
+    $answeredStmt->bind_param("i", $_SESSION['user_id']);
+    $answeredStmt->execute();
+    $answeredResult = $answeredStmt->get_result();
     while ($row = $answeredResult->fetch_assoc()) {
         $answered[$row['question_id']] = $row['selected_answer'];
     }
+    $answeredStmt->close();
 }
 
 closeDBConnection($conn);
