@@ -50,4 +50,3 @@ INSERT INTO questions (question_text, option_a, option_b, option_c, option_d, co
 ('Jaka jest stolica Polski?', 'Warszawa', 'Kraków', 'Gdańsk', 'Wrocław', 'a'),
 ('Ile wynosi 2 + 2?', '3', '4', '5', '6', 'b'),
 ('Który język programowania jest używany do tworzenia stron internetowych?', 'Python', 'JavaScript', 'C++', 'Java', 'b');
-
